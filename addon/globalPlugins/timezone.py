@@ -23,6 +23,7 @@ import pytz
 from pytz import timezone, common_timezones, country_names, country_timezones
 from pytz.exceptions import UnknownTimeZoneError
 from tzlocal import get_localzone
+from tzlocal.windows_tz import win_tz
 del sys.path[0]
 import gui
 import wx
@@ -72,6 +73,63 @@ def getFormattedTimeMessage(time=True, date=True, country=False, continent=False
 		components.append("({timezone})")
 		noContinentAndCityComponents.append("({timezone})")
 	return (" ".join(components), " ".join(noContinentAndCityComponents))
+
+# Supplemental search keywords not present in pytz country/zone.tab or older win_tz tables.
+TIMEZONE_SEARCH_ALIASES = {
+	"America/Edmonton": "alberta abt calgary",
+}
+
+def readTimezoneResourceLines(resourceName):
+	try:
+		with pytz.open_resource(resourceName) as resourceFile:
+			raw = resourceFile.read()
+			text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+			return text.splitlines()
+	except (FileNotFoundError, OSError, UnicodeDecodeError):
+		return []
+
+def buildTimezoneSearchIndex():
+	# Build per-zone lowercase search strings from IANA IDs, countries, Windows names, zone.tab comments, and aliases.
+	ianaToCountryNames = {}
+	for countryCode, zones in country_timezones.items():
+		countryName = country_names.get(countryCode)
+		if countryName:
+			for tz in zones:
+				ianaToCountryNames.setdefault(tz, []).append(countryName)
+	# Map Olson link aliases (e.g. Asia/Calcutta -> Asia/Kolkata) so win_tz entries match canonical common_timezones.
+	tzLinks = {}
+	for line in readTimezoneResourceLines("tzdata.zi"):
+		parts = line.split()
+		if len(parts) >= 3 and parts[0] == "L":
+			tzLinks[parts[2]] = parts[1]
+	ianaToWindowsNames = {}
+	for winName, ianaName in win_tz.items():
+		ianaToWindowsNames.setdefault(ianaName, []).append(winName)
+		canonicalName = tzLinks.get(ianaName)
+		if canonicalName and canonicalName != ianaName:
+			ianaToWindowsNames.setdefault(canonicalName, []).append(winName)
+	zoneComments = {}
+	for line in readTimezoneResourceLines("zone.tab"):
+		if not line or line.startswith("#"):
+			continue
+		cols = line.split("\t")
+		if len(cols) >= 4 and cols[3].strip():
+			zoneComments.setdefault(cols[2], []).append(cols[3].strip())
+	searchIndex = {}
+	for tz in common_timezones:
+		tokens = [tz]
+		normalized = tz.replace("_", " ")
+		if normalized != tz:
+			tokens.append(normalized)
+		tokens.extend(ianaToCountryNames.get(tz, ()))
+		tokens.extend(ianaToWindowsNames.get(tz, ()))
+		tokens.extend(zoneComments.get(tz, ()))
+		alias = TIMEZONE_SEARCH_ALIASES.get(tz)
+		if alias:
+			tokens.append(alias)
+		searchIndex[tz] = " ".join(tokens).lower()
+	return searchIndex
+
 globalPluginClass = None
 
 class SpeakThread(threading.Thread):
@@ -128,6 +186,7 @@ class TimezoneSelectorDialog(settingsDialogs.SettingsPanel):
 	title = _("Time Zoner")
 	def makeSettings(self, mainSizer):
 		self.gPlugin = globalPluginClass
+		self.timezoneSearchIndex = buildTimezoneSearchIndex()
 		sHelper = guiHelper.BoxSizerHelper(self, sizer=mainSizer)
 		self.filterElement = sHelper.addLabeledControl(_("Filter:"), wx.TextCtrl)
 		# The label and text box will be next to each other.
@@ -240,13 +299,19 @@ class TimezoneSelectorDialog(settingsDialogs.SettingsPanel):
 		core.callLater(0, ui.message, _("%d results now showing" % n))
 
 	def onFilterTextChange(self, event):
-		filterText = self.filterElement.GetValue()
-		filtered = []
-		if not filterText:
+		filterTokens = self.filterElement.GetValue().strip().lower().split()
+		if not filterTokens:
 			filtered = common_timezones
 		else:
-			filterText = filterText.lower()
-			filtered = [option for option in common_timezones if filterText in option.lower()]
+			if not hasattr(self, "timezoneSearchIndex"):
+				self.timezoneSearchIndex = buildTimezoneSearchIndex()
+			filtered = [
+				option for option in common_timezones
+				if all(
+					token in self.timezoneSearchIndex.get(option, option.lower())
+					for token in filterTokens
+				)
+			]
 		self.timezonesList.Set(filtered)
 		if len(filtered) > 0:
 			self.setTimezonesListSelections()

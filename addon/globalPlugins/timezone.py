@@ -299,13 +299,19 @@ class TimezoneSelectorDialog(settingsDialogs.SettingsPanel):
 		core.callLater(0, ui.message, _("%d results now showing" % n))
 
 	def onFilterTextChange(self, event):
-		filterText = self.filterElement.GetValue()
-		filtered = []
-		if not filterText:
+		filterTokens = self.filterElement.GetValue().strip().lower().split()
+		if not filterTokens:
 			filtered = common_timezones
 		else:
-			filterText = filterText.lower()
-			filtered = [option for option in common_timezones if filterText in option.lower()]
+			if not hasattr(self, "timezoneSearchIndex"):
+				self.timezoneSearchIndex = buildTimezoneSearchIndex()
+			filtered = [
+				option for option in common_timezones
+				if all(
+					token in self.timezoneSearchIndex.get(option, option.lower())
+					for token in filterTokens
+				)
+			]
 		self.timezonesList.Set(filtered)
 		if len(filtered) > 0:
 			self.setTimezonesListSelections()

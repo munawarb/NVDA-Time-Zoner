@@ -24,7 +24,7 @@ Select items in the timezone list to add them to your timezone ring. Deselect (o
 
 You can also reorder the timezones in the ring by using the "Move Up" and "Move Down" buttons.
 
-Use the "Filter" box to search for specific timezones.
+Use the "Filter" box to search for specific timezones. You can search by timezone name, city, country, region, or Windows timezone name, such as "Alberta", "Canada", "India", or "New York".
 
 Check the "Announce abbreviated timezones" box to hear abbreviated timezone names such as IST or GMT. Uncheck the box to hear the full timezone names such as Asia/Kolkata or Europe/London.
 

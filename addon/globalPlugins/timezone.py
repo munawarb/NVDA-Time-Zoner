@@ -126,8 +126,17 @@ class SpeakThread(threading.Thread):
 class TimezoneSelectorDialog(settingsDialogs.SettingsPanel):
 	# For translators: Name of the Time Zoner settings category
 	title = _("Time Zoner")
+	def getTimezoneLabels(self, timezones):
+		return [self.timezoneLabels.get(tz, tz) for tz in timezones]
+
 	def makeSettings(self, mainSizer):
 		self.gPlugin = globalPluginClass
+		self.timezoneLabels = {}
+		for code, zones in country_timezones.items():
+			for tz in zones:
+				continent = tz.split("/", 1)[0]
+				city = tz.rsplit("/", 1)[-1].replace("_", " ")
+				self.timezoneLabels[tz] = f"{city} / {country_names[code]} / {continent}"
 		sHelper = guiHelper.BoxSizerHelper(self, sizer=mainSizer)
 		self.filterElement = sHelper.addLabeledControl(_("Filter:"), wx.TextCtrl)
 		# The label and text box will be next to each other.
@@ -135,11 +144,11 @@ class TimezoneSelectorDialog(settingsDialogs.SettingsPanel):
 		listBoxesHelper = guiHelper.BoxSizerHelper(self, orientation=wx.HORIZONTAL)
 		sHelper.addItem(listBoxesHelper)
 		# For translators: Name of time zones list
-		self.timezonesList = listBoxesHelper.addLabeledControl(_("Timezones (select to add, deselect to remove)"), wx.ListBox, choices=common_timezones, style=wx.LB_MULTIPLE)
+		self.timezonesList = listBoxesHelper.addLabeledControl(_("Timezones (select to add, deselect to remove)"), wx.ListBox, choices=self.getTimezoneLabels(common_timezones), style=wx.LB_MULTIPLE)
 		self.timezonesList.Bind(wx.EVT_LISTBOX, self.onTimezoneSelected)
 		# For translators: Name of time zones ring list
 		self.selectedTimezonesList = listBoxesHelper.addLabeledControl(_("Timezone Ring"), wx.ListBox, choices=[])
-		self.selectedTimezonesList.AppendItems(self.gPlugin.destTimezones)
+		self.selectedTimezonesList.AppendItems(self.getTimezoneLabels(self.gPlugin.destTimezones))
 		self.setTimezonesListSelections()
 		# The label and listbox will be below each other
 		self.filterElement.Bind(wx.EVT_TEXT, self.onFilterTextChange)
@@ -247,7 +256,7 @@ class TimezoneSelectorDialog(settingsDialogs.SettingsPanel):
 		else:
 			filterText = filterText.lower()
 			filtered = [option for option in common_timezones if filterText in option.lower()]
-		self.timezonesList.Set(filtered)
+		self.timezonesList.Set(self.getTimezoneLabels(filtered))
 		if len(filtered) > 0:
 			self.setTimezonesListSelections()
 		# We'll delay the speaking of the filtered results so key presses don't interrupt it.
@@ -255,7 +264,8 @@ class TimezoneSelectorDialog(settingsDialogs.SettingsPanel):
 		t.start()
 
 	def onSave(self):
-		self.gPlugin.destTimezones = self.selectedTimezonesList.GetItems()
+		timezoneIds = {label: tz for tz, label in self.timezoneLabels.items()}
+		self.gPlugin.destTimezones = [timezoneIds.get(label, label) for label in self.selectedTimezonesList.GetItems()]
 		self.gPlugin.announceAbbriv = self.announceAbbriv.GetValue()
 		self.gPlugin.continent = self.continentChk.GetValue()
 		self.gPlugin.country = self.countryChk.GetValue()
